@@ -29,6 +29,7 @@ import pandas as pd
 from tqdm import tqdm
 
 import fill_invalid_generic
+from pipeline.clean_output import clean_dataframe
 from ios.constants import FINAL_COLUMNS
 from ios.scraper import scrape_ios_bundle, COUNTRY_TO_CODE
 from ios.enrichers import (
@@ -134,6 +135,7 @@ def run_single_ios(app_id: str, output_path: str = "single_bundle_output_ios.csv
 
     log.info("Enriching iOS data...")
     df_enriched = enrich_ios_data(valid)
+    df_enriched = clean_dataframe(df_enriched)
 
     log.info("Saving to %s...", output_path)
     df_enriched.to_csv(output_path, index=False)
@@ -195,5 +197,6 @@ def run_batch_ios(input_csv: str, output_path: str, id_col: str = "bundle_id",
         return
 
     df_enriched = enrich_ios_data(valid)
+    df_enriched = clean_dataframe(df_enriched)
     df_enriched.to_csv(output_path, index=False)
     log.info("Batch processing complete. Output saved to %s", output_path)

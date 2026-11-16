@@ -19,7 +19,8 @@ NUMERIC_COLS = ["score", "ratings_count", "installs", "days_since_released", "mo
 BOOLEAN_COLS = ["free", "offers_iap"]
 STRING_COLS = [
     "bundle_id", "app_name", "description", "summary", "genreid",
-    "content_rating", "developerid", "developer",
+    "content_rating", "developerid", "developer", "launch_date",
+    "country_code", "os_type",
 ]
 
 # Play Store reports installs as strings like "0+", "10,000+", "1,000,000+" —

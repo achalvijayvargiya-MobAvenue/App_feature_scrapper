@@ -31,6 +31,7 @@ from tqdm import tqdm
 from google_play_scraper.exceptions import NotFoundError
 
 import fill_invalid_generic
+from pipeline.clean_output import clean_dataframe
 from android.constants import FINAL_COLUMNS, PASSTHROUGH_COLS, REQUIRED_COLS
 from android.scraper import scrape_android_bundle, COUNTRY_TO_CODE
 from android.enrichers import (
@@ -242,6 +243,7 @@ def run_single_android(bundle_id: str, output_path: str = "single_bundle_output_
 
     log.info("Enriching Android data...")
     df_enriched = enrich_android_data(valid)
+    df_enriched = clean_dataframe(df_enriched)
 
     log.info("Saving to %s...", output_path)
     df_enriched.to_csv(output_path, index=False)
@@ -285,6 +287,7 @@ def run_batch_android(input_csv: str, output_path: str, id_col: str = "bundle_id
         return
 
     df_enriched = enrich_android_data(valid)
+    df_enriched = clean_dataframe(df_enriched)
 
     df_enriched.to_csv(output_path, index=False)
     log.info("Batch processing complete. Output saved to %s", output_path)

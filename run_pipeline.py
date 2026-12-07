@@ -79,14 +79,21 @@ def build_except_query(cfg: dict) -> str:
         existing_tables = [cfg['athena'].get('existing_features_table', 'prod.app_features')]
     elif isinstance(existing_tables, str):
         existing_tables = [existing_tables]
+
+    allow_defaults = cfg.get("scraping", {}).get("allow_defaults", True)
         
     except_blocks = []
     for table in existing_tables:
+        # When allow_defaults is True, only permanently exclude 'not_found' rows from
+        # the invalid table so apps previously dropped for missing fields can be retried.
+        where_clause = ""
+        if allow_defaults and "invalid" in table.lower():
+            where_clause = "\nWHERE reason = 'not_found'"
         except_blocks.append(f"""
 EXCEPT
 
 SELECT DISTINCT LOWER(TRIM(bundle_id)) AS bundle_id, country_code
-FROM {table}
+FROM {table}{where_clause}
 """.strip())
         
     except_sql = "\n\n".join(except_blocks)
@@ -313,9 +320,11 @@ def step4_clean_and_publish(cfg: dict, s3, enriched_paths: dict[tuple[str, str],
         
     if invalid_dfs:
         combined_invalid_df = pd.concat(invalid_dfs, ignore_index=True)
-        # Keep only the essential columns for the Athena EXCEPT query
+        # Keep only the essential columns for the Athena invalid table & EXCEPT query
         if "bundle_id" in combined_invalid_df.columns and "country_code" in combined_invalid_df.columns:
-            combined_invalid_df = combined_invalid_df[["bundle_id", "country_code"]]
+            if "reason" not in combined_invalid_df.columns:
+                combined_invalid_df["reason"] = "missing_fields"
+            combined_invalid_df = combined_invalid_df[["bundle_id", "country_code", "reason"]]
         
         log.info("Total combined invalid rows ready to publish: %d", len(combined_invalid_df))
         

@@ -29,8 +29,9 @@ import pandas as pd
 from tqdm import tqdm
 
 import fill_invalid_generic
+from pipeline.clean_output import clean_dataframe
 from ios.constants import FINAL_COLUMNS
-from ios.scraper import scrape_ios_bundle, COUNTRY_TO_CODE
+from ios.scraper import scrape_ios_bundle, COUNTRY_TO_CODE, NotFoundError
 from ios.enrichers import (
     category_mapper,
     score_binner,
@@ -134,6 +135,7 @@ def run_single_ios(app_id: str, output_path: str = "single_bundle_output_ios.csv
 
     log.info("Enriching iOS data...")
     df_enriched = enrich_ios_data(valid)
+    df_enriched = clean_dataframe(df_enriched)
 
     log.info("Saving to %s...", output_path)
     df_enriched.to_csv(output_path, index=False)
@@ -163,12 +165,16 @@ def run_batch_ios(input_csv: str, output_path: str, id_col: str = "bundle_id",
             app_id_str = str(app_id).strip()
             try:
                 records.append(scrape_ios_bundle(app_id_str, country=country))
+            except NotFoundError as e:
+                fail_count += 1
+                tqdm.write(f"App not found {app_id_str}: {e}")
+                cc = df_in.loc[df_in[id_col] == app_id, "country_code"].iloc[0]
+                records.append({"bundle_id": app_id_str, "country_code": cc, "reason": "not_found"})
             except Exception as e:
                 fail_count += 1
                 tqdm.write(f"Failed to scrape {app_id_str}: {e}")
-                
                 cc = df_in.loc[df_in[id_col] == app_id, "country_code"].iloc[0]
-                records.append({"bundle_id": app_id_str, "country_code": cc})
+                records.append({"bundle_id": app_id_str, "country_code": cc, "reason": "scrape_error"})
                 
             bar.set_postfix(ok=len(records) - fail_count, failed=fail_count)
             bar.update(1)
@@ -187,6 +193,11 @@ def run_batch_ios(input_csv: str, output_path: str, id_col: str = "bundle_id",
     log.info("Valid: %d  Invalid: %d", len(valid), len(dropped))
 
     if len(dropped):
+        dropped = dropped.copy()
+        if "reason" not in dropped.columns:
+            dropped["reason"] = ""
+        empty_reason = dropped["reason"].isna() | (dropped["reason"].astype(str).str.strip() == "")
+        dropped.loc[empty_reason, "reason"] = "missing_fields"
         dropped.to_csv(invalid_output, index=False)
         log.info("Invalid records saved -> %s", invalid_output)
 
@@ -195,5 +206,6 @@ def run_batch_ios(input_csv: str, output_path: str, id_col: str = "bundle_id",
         return
 
     df_enriched = enrich_ios_data(valid)
+    df_enriched = clean_dataframe(df_enriched)
     df_enriched.to_csv(output_path, index=False)
     log.info("Batch processing complete. Output saved to %s", output_path)

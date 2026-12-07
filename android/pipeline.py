@@ -31,6 +31,7 @@ from tqdm import tqdm
 from google_play_scraper.exceptions import NotFoundError
 
 import fill_invalid_generic
+from pipeline.clean_output import clean_dataframe
 from android.constants import FINAL_COLUMNS, PASSTHROUGH_COLS, REQUIRED_COLS
 from android.scraper import scrape_android_bundle, COUNTRY_TO_CODE
 from android.enrichers import (
@@ -68,6 +69,9 @@ def _is_empty(val) -> bool:
 def _hydrate_missing_required_fields(df: pd.DataFrame, country: str = "in") -> pd.DataFrame:
     """Fill missing required fields by scraping Play Store per bundle ID."""
     df = df.copy()
+    if "reason" not in df.columns:
+        df["reason"] = ""
+    df["reason"] = df["reason"].astype(object)
     for col in REQUIRED_COLS:
         if col not in df.columns:
             df[col] = ""
@@ -89,11 +93,11 @@ def _hydrate_missing_required_fields(df: pd.DataFrame, country: str = "in") -> p
     def fetch(idx):
         bundle_id = str(df.at[idx, "bundle_id"]).strip()
         try:
-            return idx, scrape_android_bundle(bundle_id, country=country), None
+            return idx, scrape_android_bundle(bundle_id, country=country), None, None
         except NotFoundError:
-            return idx, None, f"Bundle not found on Play Store: {bundle_id}"
+            return idx, None, "not_found", f"Bundle not found on Play Store: {bundle_id}"
         except Exception as exc:
-            return idx, None, f"Scrape failed for {bundle_id}: {exc}"
+            return idx, None, "scrape_error", f"Scrape failed for {bundle_id}: {exc}"
 
     success_count = 0
     fail_count = 0
@@ -119,8 +123,9 @@ def _hydrate_missing_required_fields(df: pd.DataFrame, country: str = "in") -> p
 
                 for future in newly_done:
                     idx = futures[future]
-                    idx, scraped, err = future.result()
+                    idx, scraped, reason_code, err = future.result()
                     if err:
+                        df.at[idx, "reason"] = reason_code or "scrape_error"
                         fail_count += 1
                         bar.set_postfix(ok=success_count, failed=fail_count)
                         bar.update(1)
@@ -242,6 +247,7 @@ def run_single_android(bundle_id: str, output_path: str = "single_bundle_output_
 
     log.info("Enriching Android data...")
     df_enriched = enrich_android_data(valid)
+    df_enriched = clean_dataframe(df_enriched)
 
     log.info("Saving to %s...", output_path)
     df_enriched.to_csv(output_path, index=False)
@@ -277,6 +283,11 @@ def run_batch_android(input_csv: str, output_path: str, id_col: str = "bundle_id
     log.info("Valid: %d  Invalid: %d", len(valid), len(dropped))
 
     if len(dropped):
+        dropped = dropped.copy()
+        if "reason" not in dropped.columns:
+            dropped["reason"] = ""
+        empty_reason = dropped["reason"].isna() | (dropped["reason"].astype(str).str.strip() == "")
+        dropped.loc[empty_reason, "reason"] = "missing_fields"
         dropped.to_csv(invalid_output, index=False)
         log.info("Invalid records saved -> %s", invalid_output)
 
@@ -285,6 +296,7 @@ def run_batch_android(input_csv: str, output_path: str, id_col: str = "bundle_id
         return
 
     df_enriched = enrich_android_data(valid)
+    df_enriched = clean_dataframe(df_enriched)
 
     df_enriched.to_csv(output_path, index=False)
     log.info("Batch processing complete. Output saved to %s", output_path)

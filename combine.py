@@ -14,6 +14,7 @@ import logging
 from pathlib import Path
 
 import pandas as pd
+from pipeline.clean_output import clean_dataframe
 
 logging.basicConfig(
     level=logging.INFO,
@@ -38,6 +39,7 @@ def combine(android_csv: Path, ios_csv: Path, output_path: Path) -> None:
         return
 
     combined = pd.concat(frames, ignore_index=True, sort=False)
+    combined = clean_dataframe(combined)
     combined.to_csv(output_path, index=False)
     log.info("Combined %d rows -> %s", len(combined), output_path.resolve())
 
